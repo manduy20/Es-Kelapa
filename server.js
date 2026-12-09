@@ -1,21 +1,29 @@
+
 const express = require("express");
 const mysql = require("mysql2/promise");
 const path = require("path");
 
 const app = express();
-const PORT = Number(process.env.PORT || 3000);
+
+const useSSL = process.env.TIDB_ENABLE_SSL === "true";
 
 const dbConfig = {
-  host: process.env.DB_HOST || "localhost",
-  user: process.env.DB_USER || "root",
-  password: process.env.DB_PASS || "",
-  database: process.env.DB_NAME || "kasir_kelapa",
+  host: process.env.TIDB_HOST || process.env.DB_HOST || "localhost",
+  port: Number(process.env.TIDB_PORT || 3306),
+  user: process.env.TIDB_USER || process.env.DB_USER || "root",
+  password: process.env.TIDB_PASSWORD || process.env.DB_PASS || "",
+  database: process.env.TIDB_DATABASE || process.env.DB_NAME || "kasir_kelapa",
   waitForConnections: true,
   connectionLimit: 10,
-  queueLimit: 0
+  queueLimit: 0,
+  ...(useSSL ? {
+    ssl: {
+      minVersion: "TLSv1.2"
+    }
+  } : {})
 };
 
-let pool;
+const pool = mysql.createPool(dbConfig);
 
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static(path.join(__dirname, "public")));
@@ -48,16 +56,25 @@ app.get("/api/state", async (req, res) => {
     res.json({ menu, transaksi, logStok });
   } catch (error) {
     console.error("GET /api/state:", error);
-    res.status(500).json({ error: "Gagal mengambil data database: " + error.message });
+    res.status(500).json({
+      error: "Gagal mengambil data database: " + error.message
+    });
   }
 });
 
 app.post("/api/transaksi", async (req, res) => {
-  const connection = await pool.getConnection();
+  let connection;
+  let transactionStarted = false;
+
   try {
     const {
-      waktu, detail, totalPorsi, totalHarga,
-      metode, uangBayar, kembalian
+      waktu,
+      detail,
+      totalPorsi,
+      totalHarga,
+      metode,
+      uangBayar,
+      kembalian
     } = req.body;
 
     const porsi = Number(totalPorsi);
@@ -65,17 +82,30 @@ app.post("/api/transaksi", async (req, res) => {
     const bayar = Number(uangBayar || 0);
     const kembali = Number(kembalian || 0);
 
-    if (!detail || !Number.isInteger(porsi) || porsi <= 0 ||
-        !Number.isFinite(total) || total <= 0 ||
-        !["Tunai", "QRIS"].includes(metode)) {
-      return res.status(400).json({ error: "Data transaksi tidak lengkap atau tidak valid." });
+    if (
+      !detail ||
+      !Number.isInteger(porsi) ||
+      porsi <= 0 ||
+      !Number.isFinite(total) ||
+      total <= 0 ||
+      !["Tunai", "QRIS"].includes(metode)
+    ) {
+      return res.status(400).json({
+        error: "Data transaksi tidak lengkap atau tidak valid."
+      });
     }
 
-    const tanggal = new Date().toLocaleDateString("en-CA", {
-      timeZone: "Asia/Jakarta"
-    });
+    const tanggal = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(new Date());
+
+    connection = await pool.getConnection();
 
     await connection.beginTransaction();
+    transactionStarted = true;
 
     const [result] = await connection.query(`
       INSERT INTO transaksi
@@ -94,12 +124,15 @@ app.post("/api/transaksi", async (req, res) => {
     ]);
 
     const kode = "TRX" + String(result.insertId).padStart(7, "0");
+
     await connection.query(
       "UPDATE transaksi SET kode = ? WHERE id = ?",
       [kode, result.insertId]
     );
 
     await connection.commit();
+    transactionStarted = false;
+
     res.status(201).json({
       ok: true,
       id: result.insertId,
@@ -107,11 +140,19 @@ app.post("/api/transaksi", async (req, res) => {
       tanggal
     });
   } catch (error) {
-    await connection.rollback();
+    if (connection && transactionStarted) {
+      await connection.rollback();
+    }
+
     console.error("POST /api/transaksi:", error);
-    res.status(500).json({ error: "Gagal menyimpan transaksi: " + error.message });
+
+    res.status(500).json({
+      error: "Gagal menyimpan transaksi: " + error.message
+    });
   } finally {
-    connection.release();
+    if (connection) {
+      connection.release();
+    }
   }
 });
 
@@ -138,7 +179,10 @@ app.post("/api/log-kelapa", async (req, res) => {
     res.status(201).json({ ok: true });
   } catch (error) {
     console.error("POST /api/log-kelapa:", error);
-    res.status(500).json({ error: "Gagal menyimpan catatan: " + error.message });
+
+    res.status(500).json({
+      error: "Gagal menyimpan catatan: " + error.message
+    });
   }
 });
 
@@ -146,19 +190,10 @@ app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 
-async function start() {
-  try {
-    pool = mysql.createPool(dbConfig);
-    await pool.query("SELECT 1");
-    console.log("Berhasil terhubung ke database kasir_kelapa.");
-    app.listen(PORT, () => {
-      console.log(`Kasir aktif di http://localhost:${PORT}`);
-    });
-  } catch (error) {
-    console.error("Tidak dapat terhubung ke MySQL. Pastikan XAMPP/MySQL aktif.");
-    console.error(error);
-    process.exit(1);
-  }
+if (!process.env.VERCEL) {
+  app.listen(Number(process.env.PORT || 3000), () => {
+    console.log("Kasir aktif di http://localhost:3000");
+  });
 }
 
-start();
+module.exports = app;
