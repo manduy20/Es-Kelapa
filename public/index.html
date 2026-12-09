@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kasir UMKM — Es Kelapa Mutiara Ijo</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">🥥</div>
+        <div><h1>Es Kelapa Mutiara Ijo</h1><p id="current-date">Sistem Kasir Lapak</p></div>
+      </div>
+      <nav class="side-nav" aria-label="Menu Navigasi">
+        <button type="button" class="tab-btn active" data-tab="kasir" onclick="switchTab('kasir')">Kasir Order</button>
+        <button type="button" class="tab-btn" data-tab="riwayat" onclick="switchTab('riwayat')">Riwayat Transaksi</button>
+        <button type="button" class="tab-btn" data-tab="rekap" onclick="switchTab('rekap')">Rekap Harian</button>
+      </nav>
+      <div class="sidebar-footer"><button type="button" class="btn-ghost" onclick="muatUlangData()">Muat Ulang Data</button></div>
+    </aside>
+
+    <div class="content">
+      <main id="tab-kasir" class="panel active">
+        <section class="card">
+          <div class="card-head"><h2>Pilih Menu</h2></div>
+          <div id="menu-list" class="menu-grid"><div class="empty-state">Memuat menu...</div></div>
+        </section>
+        <section class="card">
+          <h2>Ringkasan &amp; Pembayaran</h2>
+          <div id="cart-items" class="cart-box"></div>
+          <div class="total-bar"><span>Total Bayar (<span id="total-porsi">0</span> Gelas)</span><strong id="total-harga">Rp 0</strong></div>
+          <label for="catatan-pesanan" class="label">Catatan Pesanan (Opsional)</label>
+          <input type="text" id="catatan-pesanan" maxlength="255" placeholder="Tulis catatan untuk pesanan ini...">
+          <label class="label">Metode Pembayaran</label>
+          <div class="pay-grid">
+            <button type="button" class="pay-btn active" id="pay-tunai" onclick="selectPayment('Tunai')">Tunai</button>
+            <button type="button" class="pay-btn" id="pay-qris" onclick="selectPayment('QRIS')">QRIS</button>
+          </div>
+          <div id="tunai-box" class="pay-box">
+            <label for="uang-diterima" class="label">Uang Diterima (Rp)</label>
+            <input type="number" id="uang-diterima" min="0" placeholder="Contoh: 20000" oninput="hitungKembalian()">
+            <div class="chips">
+              <button type="button" onclick="setCash(10000)">10.000</button>
+              <button type="button" onclick="setCash(20000)">20.000</button>
+              <button type="button" onclick="setCash(50000)">50.000</button>
+              <button type="button" onclick="setExactCash()">Uang Pas</button>
+            </div>
+            <div class="change-line"><span>Kembalian</span><strong id="uang-kembalian">Rp 0</strong></div>
+          </div>
+          <div id="qris-box" class="pay-box hidden">
+            <div class="qris-row"><div class="qr-badge">QRIS<br><small>Scan Bayar</small></div><div><strong>Pembayaran QRIS</strong><p>Pastikan pembayaran sudah diterima sebelum menyimpan transaksi.</p></div></div>
+          </div>
+          <button type="button" class="btn-primary" id="btn-proses" onclick="prosesTransaksi()">Simpan &amp; Cetak Struk</button>
+        </section>
+      </main>
+
+      <main id="tab-riwayat" class="panel">
+        <section class="card">
+          <div class="card-head"><h2>Riwayat Transaksi</h2><span class="pill" id="riwayat-count">0 Transaksi</span></div>
+          <div id="riwayat-list" class="log-list"></div>
+        </section>
+      </main>
+
+      <main id="tab-rekap" class="panel">
+        <section class="card">
+          <div class="omzet-box"><span>Total Omzet Hari Ini (<span id="rekap-jumlah-order">0</span> Transaksi)</span><strong id="rekap-total-omzet">Rp 0</strong></div>
+          <div class="grid-2 no-margin">
+            <div class="split-card"><span>Tunai</span><strong id="rekap-tunai">Rp 0</strong></div>
+            <div class="split-card"><span>QRIS</span><strong id="rekap-qris">Rp 0</strong></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Daftar Transaksi Hari Ini</h2><button type="button" class="btn-export" id="btn-download-excel" onclick="unduhExcel()">Unduh Excel (.XLS)</button></div>
+          <div id="transaksi-list" class="log-list"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="struk-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="struk-title">
+    <div class="modal-card">
+      <div class="struk-paper" id="struk-area">
+        <div class="struk-header"><h3 id="struk-title">ES KELAPA MUTIARA IJO</h3><p>Struk Pembayaran Lapak</p></div>
+        <div class="struk-meta" id="struk-meta"></div><div class="struk-divider"></div>
+        <div class="struk-items" id="struk-items"></div><div class="struk-divider"></div>
+        <div class="struk-summary" id="struk-summary"></div><div class="struk-footer">Terima kasih sudah mampir</div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-primary" onclick="cetakStruk()">Cetak Struk</button>
+        <button type="button" class="btn-secondary" onclick="simpanKeRiwayat()">Selesai</button>
+        <button type="button" class="btn-ghost" onclick="tutupStruk()">Tutup</button>
+      </div>
+    </div>
+  </div>
+  <div id="toast" class="toast">Berhasil</div>
+  <script src="/script.js" defer></script>
+</body>
+</html>
